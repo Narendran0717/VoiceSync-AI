@@ -1,0 +1,24 @@
+VoiceSync AI  |  Version 9  |  e484c46
+
+Extract the whole ZIP. Open the VoiceSync-AI folder in VS Code.
+Install Node.js 24 with npm. Open a terminal in the project folder.
+On Windows you can use Command Prompt.
+
+Run these commands in order, one line at a time.
+
+npm ci
+npm test
+npm run dev
+
+Open the localhost address shown in the terminal in Chrome or Edge.
+Keep the terminal open. Press Ctrl+C to stop the server.
+
+The first setup needs internet access for npm packages and the English
+and Tamil models. The preparation script verifies the model checksums.
+Opening index.html directly will not start the app.
+
+To produce a static website build, run npm run build and serve dist
+over HTTPS or localhost. For this release use the browser app in this
+folder. No separate Python backend is required.
+
+See VoiceSync-AI-Workflow.docx or VoiceSync-AI-Workflow.txt for the guide.

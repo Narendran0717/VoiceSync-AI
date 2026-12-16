@@ -1,0 +1,7 @@
+node_modules/
+dist/
+public/engine/
+public/models/
+engine/
+.weights/
+__pycache__/

@@ -1,0 +1,157 @@
+01   How VoiceSync AI works
+===========================
+
+Version 9  /  Published build reviewed on 16 December 2026
+
+VoiceSync AI turns a written lesson into speech, places each spoken clip on a timeline and combines the new soundtrack with your video. The browser does the processing. The language setting decides which speech model runs.
+
+The workflow at a glance
+
+1. Choose the script language. Auto-detect looks at the writing in the script. English uses a reference recording. Tamil uses the built-in Valluvar voice.
+
+2. Enter the lesson. Paste plain text, add times in square brackets or import a SubRip subtitle file (SRT). Check the pronunciation preview, especially for numbers, formulas and names.
+
+3. Generate the voice. The selected model produces a separate sound clip for each script segment or caption. Listen by sentence and regenerate any weak line.
+
+4. Add the video. You can also do this earlier. The app reads its duration, frame size, frame rate, codecs and audio track. A silent video works.
+
+5. Review the timeline. Keep supplied timestamps, estimate placement from the video or adjust the clips manually. Listen to the mix while watching the lesson.
+
+6. Export. Save the narration as WAV or confirm the timing and generate an MP4. The new soundtrack replaces all original audio, including music.
+
+What “synchronized” means
+
+The app schedules speech against the video clock. It does not animate lips, move the teacher’s face or understand every action on screen. For a GeoGebra lesson, a timestamp at the instant a slider moves is more dependable than a guess based on a change of colour.
+
+For two language versions, prepare an English script and a Tamil script with matching times. Generate each separately and check both against the same video.
+
+02   Language and pronunciation
+===============================
+
+What the selector changes before any sound is generated
+
+Auto-detect, English and Tamil
+
+Auto-detect checks the entire script for a character in the Tamil writing system. If it finds one, it chooses Tamil for every line. Otherwise it chooses English. The app does not listen to the reference recording to detect the language.
+
+English requires an uploaded reference. If the script still contains Tamil characters, the English generation control asks you to correct the mismatch. Tamil uses Valluvar even if an English reference is already loaded.
+
+For equations alone, select Tamil manually. The expression 3 + 4 = 7 contains no Tamil letters. Tamil typed using Latin letters also lacks that signal. The selector does not translate text or switch speakers within one script.
+
+How the app turns symbols into words
+
+The script parser separates the words to speak from the timestamps. It expands supported symbols and numbers before synthesis. The pronunciation preview lets you check the resulting wording while keeping the original caption available.
+
+English example   •   3 + 4 = 7 becomes “three plus four equals seven”.
+
+Tamil example   •   3 + 4 = 7 becomes “மூன்று கூட்டல் நான்கு சமம் ஏழு”.
+
+English SRT example   •   9,99,99,999 becomes “nine crore ninety-nine lakh ninety-nine thousand nine hundred and ninety-nine”. The Indian-number conversion is specific to the English SRT path. Plain English text follows a separate number converter.
+
+The English model receives “Geo Jeebra” for GeoGebra to guide its pronunciation. The visible spelling stays intact. For an ambiguous formula, type the words you want spoken and check the preview again.
+
+A mixed-language SRT still uses one voice. A Tamil heading can change how every later number-only caption is read.
+
+03   How the two voices are generated
+=====================================
+
+Both speech engines run in the browser using ONNX Runtime Web and WebAssembly.
+
+English  /  Pocket TTS and your recording
+
+The Web Audio API decodes the recording, averages its channels into mono and produces 24,000 sound samples per second. The file can be up to five minutes long. The model receives a selected excerpt of at most ten seconds.
+
+The selector examines 20-millisecond windows. It rewards active speech and quiet boundaries, penalizes distorted peaks and rejects near-silence or too little speech. It trims quiet edges and adjusts the level. A clear solo recording gives the selector better material than a long clip with music.
+
+The Mimi encoder converts that excerpt into a numerical representation of the voice, called an embedding. Pocket TTS reuses it while the reference stays the same. This is how the app can speak new words without training a new model for every speaker.
+
+SentencePiece divides the script into text units. A text encoder prepares them for the speech model. The model combines the text with the voice information and predicts successive blocks of speech. The Mimi decoder converts those blocks into playable sound samples.
+
+The app checks English output for signs of incomplete speech and can retry once. It cannot verify every word by listening. Check names, final consonants and long numbers in the sentence player.
+
+Tamil  /  Piper and Valluvar
+
+A background worker loads the Tamil voice model and pronunciation data. Piper uses eSpeak NG to turn the text into speech sounds called phonemes. The worker maps these sounds to numeric IDs and sends them, their count and the model’s settings to the Tamil ONNX model.
+
+The model produces a waveform in Valluvar’s voice. The worker adjusts its level. The app joins pieces with short gaps and resamples them to 24 kHz for the shared timeline. The Tamil workflow does not use the uploaded speaker’s embedding.
+
+Mangai – Mature is not built into this version. VoiceSync does not call ElevenLabs. Changing the English reference changes the voice used for the next generation.
+
+04   How clips find their place
+===============================
+
+Explicit times take priority. Automatic matches are estimates that need review.
+
+Three ways to supply timing
+
+Import SRT under Narration script to use the caption words as the script. The parser reads each start and end time, and each caption becomes a spoken clip. Gaps remain silent. Restore SRT times returns the clips to the imported schedule after manual edits.
+
+For a plain script, type a timed line such as [00:12–00:16] Move the slider to seven. The planner keeps this interval fixed. Untimed lines receive estimated positions.
+
+Import SRT / VTT in Automatic mode to provide clues for a separate script. Here, subtitle text helps the app find similar words. This option does not assign every imported time directly to a narration clip.
+
+How Automatic searches the video
+
+The planner measures each generated clip by dividing its sample count by 24,000. It distributes spare video time between clips, allowing larger gaps at paragraph breaks. If speech exceeds the video length, it proposes shorter slots and checks whether they are feasible. Fit duration uses this calculation without scanning the video.
+
+Automatic also checks imported or readable embedded subtitles. It samples small video frames twice per second to find scene changes and looks for rises in audio energy after pauses. Audio activity marks possible starts without transcribing the speaker.
+
+Optional English slide reading uses Tesseract.js optical character recognition (OCR) to extract words from images near scene changes. The app disables this step for Tamil. Silent videos can still provide captions, visual cuts and, in English, slide text.
+
+The matcher compares sets of words, requires at least two shared terms and favours matches near the planned start. It reserves room for later clips. If no text fits, it may use a nearby scene change or audio start. Otherwise it keeps the estimate.
+
+A static slide with several spoken steps provides few timing clues. Use Manual to drag a clip, resize its edges or enter exact seconds.
+
+05   How the soundtrack stays in time
+=====================================
+
+Worked example  /  A Class 6 lesson with a four-second caption
+
+From generated speech to a timed clip
+
+The app trims excess silence while keeping a small margin for quiet speech sounds. It applies the chosen speed and fades the first and last few milliseconds to soften clicks. Presets such as Teacher and Friendly adjust pace and pauses. They do not train a new voice.
+
+Suppose an SRT caption says “Move the slider to seven” from 12.000 to 16.000 seconds. The app prepares a silent track and writes the voice at sample 288,000 because 12 × 24,000 = 288,000. The four-second slot holds 96,000 samples.
+
+If the line lasts 3.2 seconds, speech ends at 15.2 seconds. The remaining 0.8 seconds stay silent. The next cue keeps its own start time.
+
+If the line lasts 5 seconds, the required fit ratio is 5 ÷ 4 = 1.25. This is within the SRT limit. For English SRT, the app first shortens long internal pauses while retaining at least 140 milliseconds of each affected pause. It then compresses the audio further if needed. Tamil uses the general time-fitting routine directly.
+
+The routine looks for similar sections of the waveform, overlaps them and blends the joins. This helps preserve pitch as the clip gets shorter. Strong compression can still sound hurried.
+
+When the app stops the export
+
+The maximum additional fit ratio is 2× for SRT and 1.18× for other segments. These limits apply after the selected speech speed. The same five-second clip in a four-second plain-script slot would fail the 1.18× check.
+
+The app also rejects overlaps, invalid intervals and clips extending beyond the video. Shorten the wording, extend the slot or move adjacent clips. Review the result before confirming export.
+
+Check the beginning, middle and end with Preview mix. A correct total duration alone cannot tell you whether a spoken instruction matches the right visual.
+
+06   Export, privacy and verification
+=====================================
+
+What leaves the browser and what the application checks
+
+WAV and MP4 output
+
+The plain-script WAV joins generated clips with pauses. The SRT WAV follows the edited timeline through the last cue, including initial silence and gaps. The video mix spans the full video duration. A WAV can therefore end before the MP4.
+
+Mediabunny reads the media and packages the MP4. Original copies compatible encoded video packets. Balanced re-encodes at full size. Compressed re-encodes at up to 720 pixels high. Re-encoding uses H.264. The app encodes the new narration as AAC and omits the original soundtrack.
+
+Before offering the MP4, the app reopens it and checks the dimensions and a single AAC audio track. Video duration must match the source within 50 milliseconds. The audio and output video durations must agree within 130 milliseconds.
+
+Both downloads use a browser file object called a Blob. The app offers the save picker where supported and a download link otherwise. It keeps the fallback link’s temporary address alive for five minutes. If an embedded page blocks saving, open the studio directly in a browser tab.
+
+Where processing happens
+
+React manages the editor. Vite builds the site. Background workers run speech generation. The browser downloads model files and can cache them for future runs. Scripts, recordings, video frames and generated tracks are processed locally. The host still receives requests for site assets.
+
+The site is public. The application has no server-side generation history. Save your outputs before resetting. Use an authorized recording and label synthetic narration when sharing it.
+
+Review record
+
+Published version 9, source revision e484c46. The review covered studio.jsx, core.js, voice.js, tamil.js, tamil-worker.js, indian-english.js, media.js, captions.js, downloads.js and the model preparation code.
+
+The automated suite reported 61 passed, 0 failed and 1 skipped. The skipped check uses Class6_Numbers_English.srt. This review did not include a fresh full-video browser render. The timing example uses illustrative durations.
+
+https://voicesync-studio-ari.azuretang8192.chatgpt.site
