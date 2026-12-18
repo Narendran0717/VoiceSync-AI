@@ -1,3 +1,4 @@
+import { maths } from "./maths.js";
 export function languageFor(text, choice = "auto") {
   if (choice !== "auto") return choice;
   return /\p{Script=Tamil}/u.test(text) ? "ta" : "en";
@@ -68,9 +69,12 @@ const symbols = {
 };
 const digits = (s) => Array.from(s, (d) => small[Number(d)]).join(" ");
 export function tamilSpoken(text) {
-  return text
-    .normalize("NFC")
-    .replace(/[௦-௯]/gu, (d) => String(d.charCodeAt(0) - 0x0be6))
+  return maths(
+    text
+      .normalize("NFC")
+      .replace(/[௦-௯]/gu, (d) => String(d.charCodeAt(0) - 0x0be6)),
+    "ta",
+  )
     .replace(/(?<=\d),(?=\d{2,3}(?:,|\b))/g, "")
     .replace(/(?<=\d)\s*x(?=\s*\d)/gi, " × ")
     .replace(/(^|[\s=(])-(?=\s*\d)/g, "$1எதிர்மறை ")

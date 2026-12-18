@@ -1,3 +1,4 @@
+import { maths } from "./maths.js";
 import words from "number-to-words";
 import { normalizeIndianEnglishNumbers } from "./indian-english.js";
 import { languageFor, tamilSpoken } from "./tamil.js";
@@ -19,6 +20,8 @@ const num = (n) =>
     : words.toWords(+n).replace(/hundred (?=[a-z])/g, "hundred and ");
 export function spoken(s, language = languageFor(s)) {
   if (language === "ta") return tamilSpoken(s);
+  s = maths(s, "en");
+  if (/\d,\d{2},\d/.test(s)) s = normalizeIndianEnglishNumbers(s);
   return englishSymbols(s.replace(/(?<=\d),(?=\d{3}\b)/g, ""))
     .replace(/\d+(\.\d+)?/g, (n) => {
       let [a, b] = n.split(".");
@@ -73,7 +76,7 @@ function englishSymbols(s) {
 export function speechText(row, language) {
   if (language !== "en") return row.text;
   const text = row.srt
-    ? normalizeIndianEnglishNumbers(row.text, englishSymbols)
+    ? normalizeIndianEnglishNumbers(maths(row.text, "en"), englishSymbols)
     : row.text;
   // Keep the name in the script and captions. Give the English tokenizer
   // distinct syllables even for the common "Geogbra" spelling.

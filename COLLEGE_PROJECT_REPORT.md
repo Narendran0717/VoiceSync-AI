@@ -88,7 +88,7 @@ Manual mode supports numeric seconds, dragging, edge resizing, a seekable playhe
 
 ## Video processing and implementation
 
-A BlobSource reads the source by range. Original forwards compressed video packets and decoder configuration without touching pixels. Balanced targets 3.8 Mbit/s at source dimensions. Compressed targets 1.35 Mbit/s and limits height to 720 pixels. Both transcodes require H.264 encoding support. New mono AAC targets 96 kbit/s. The final packet's presentation duration is bounded to avoid padding extending playback. The muxer receives no source audio. Four-MiB output chunks allow header patching without holding the complete result as a JavaScript byte array. The application reopens the result and checks track count, codec, dimensions and timing before download.
+A BlobSource reads the source by range. Original forwards compressed video packets and decoder configuration without touching pixels. Balanced targets 3.8 Mbit/s at source dimensions. Compressed targets 1.35 Mbit/s and limits height to 720 pixels. Both transcodes require H.264 encoding support. New mono AAC targets 64 kbit/s. A stalled software encoder retries once at 48 kbit/s. The final packet's presentation duration is bounded to avoid padding extending playback. The muxer receives no source audio. Four-MiB output chunks allow header patching without holding the complete result as a JavaScript byte array. The application reopens the result and checks track count, codec, dimensions and timing before download.
 
 ## Testing methodology and results
 

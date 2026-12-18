@@ -48,7 +48,7 @@ import {
 import { generate, dispose, decode } from "./voice";
 import { languageFor } from "./tamil";
 import { filename, saveMedia, openSaveTab } from "./downloads";
-import { inspect, render, analyze } from "./media";
+import { inspect, render, analyze, narrationBitrate } from "./media";
 import "./style.css";
 const size = (n) =>
   n > 1e9 ? (n / 1e9).toFixed(2) + " GB" : (n / 1e6).toFixed(2) + " MB";
@@ -553,7 +553,7 @@ function App() {
     return () => clearTimeout(timer);
   }, [notice, currentNotice]);
   const opt = video?.options[quality],
-    audioBytes = total * 12000;
+    audioBytes = (total * narrationBitrate) / 8;
   const invalid = total && rows.length ? issue(rows, total) : "";
   function stop() {
     listen.current?.pause();

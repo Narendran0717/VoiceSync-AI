@@ -64,7 +64,25 @@ for (const [input, expected] of [
   });
 }
 
-test("structured values stay intact next to whole numbers", () => {
+test("structured values are preserved, then maths is expanded only for speech", () => {
+  const utterance = {
+    "1.25 + 2.75 = 4":
+      "one point two five plus two point seven five equals four",
+    "10^6": "ten raised to the power of six",
+    "2+2=4": "two plus two equals four",
+    "(n − 1)": "open bracket en minus one close bracket",
+    "x² + 4": "ex squared plus four",
+    "f(12,3)": "ef of open bracket twelve, three close bracket",
+    "1/2": "one over two",
+    "3 × 4 = 12": "three times four equals twelve",
+    "f(x) = 2x + 3":
+      "ef of open bracket ex close bracket equals two times ex plus three",
+    "10^(n−1)":
+      "ten raised to the power of open bracket en minus one close bracket",
+    "10^n - 1": "ten raised to the power of en, minus one",
+    "5 x 10^6 = 5,000,000":
+      "five times ten raised to the power of six equals fifty lakh",
+  };
   for (const token of [
     "0.07",
     "1.25 + 2.75 = 4",
@@ -99,7 +117,11 @@ test("structured values stay intact next to whole numbers", () => {
   ]) {
     const input = token + ", then 5,000.";
     assert.equal(normalize(input), token + ", then five thousand.");
-    assert.equal(speechText(cue(input), "en"), token + ", then five thousand.");
+    assert.equal(cue(input).text, input);
+    assert.equal(
+      speechText(cue(input), "en"),
+      (utterance[token] ?? token) + ", then five thousand.",
+    );
   }
 });
 

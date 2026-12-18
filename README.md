@@ -33,3 +33,9 @@ For video, review the timeline and use **Preview mix**. Timeline edits also upda
 Use Node 24 and npm. In the browser project directory run `npm ci`, `npm test`, then `npm run dev`. Use `npm run build` for a static dist directory. Serve via HTTPS or localhost, never file URLs. prepare.mjs verifies pinned model checksums, creates same-origin chunks, copies runtime assets and adapts the inference worker. Delete a damaged file in .weights before rebuilding. The application has no backend, user database, credentials or personal media uploads.
 
 The backup includes the earlier Python application separately for reference. Never expose that backend as part of this site. See DEPLOYMENT.md, TEST_RESULTS.md and COLLEGE_PROJECT_REPORT.md for operating limits and evidence.
+
+## Mathematics narration
+
+Type the expression into the narration script or an SRT cue. Use 10^(n-1) or 10ⁿ⁻¹ for a grouped exponent, and 10^n - 1 for subtraction after exponentiation. Use explicit multiplication (×) for ambiguous variables, brackets for grouped fractions, and select Tamil for equations without Tamil letters. Check Pronunciation preview, then listen to each generated clip. The app does not extract a script from pictures of equations.
+
+The speech rules cover common school notation and selected LaTeX commands, not a complete LaTeX parser. A PDF can lose raised or lowered text when copied. Retype powers with ^ and subscripts with _ if that happens. If a spoken formula is too long for its caption, extend the cue or simplify the wording.

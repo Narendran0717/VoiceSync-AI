@@ -207,8 +207,90 @@ export async function analyze(info, cues, ocr, report, signal) {
     await worker?.terminate();
   }
 }
+// At 24 kHz mono the software AAC encoder can hang at 96 kbps on the
+// transition from silence to speech. Leave headroom for transient frames.
+export const narrationBitrate = 64000;
 let registered = false;
+class AudioFailure extends Error {}
+
+// A browser can advertise AAC support and then stop emitting dequeue events.
+// Bound each encoder wait independently, including final flush. A long video
+// never times out while blocks continue to complete.
+async function audioStep(start, signal) {
+  signal.throwIfAborted();
+  let timer, abort;
+  try {
+    const stop = new Promise((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      timer = setTimeout(
+        () => reject(Error("AAC encoder stopped responding")),
+        8000,
+      );
+    });
+    return await Promise.race([start(), stop]);
+  } catch (error) {
+    signal.throwIfAborted();
+    throw new AudioFailure(error.message || String(error), { cause: error });
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", abort);
+  }
+}
+
+function useSoftwareAac() {
+  if (!registered) {
+    registerAacEncoder();
+    registered = true;
+  }
+}
+
 export async function render(info, pcm, quality, report, signal) {
+  signal.throwIfAborted();
+  if (
+    !registered &&
+    !(await audioStep(
+      () =>
+        canEncodeAudio("aac", {
+          sampleRate: R,
+          numberOfChannels: 1,
+          bitrate: narrationBitrate,
+        }),
+      signal,
+    ).catch(() => {
+      signal.throwIfAborted();
+      return false;
+    }))
+  )
+    useSoftwareAac();
+
+  const firstWasSoftware = registered;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    signal.throwIfAborted();
+    try {
+      return await renderOnce(
+        info,
+        pcm,
+        quality,
+        attempt ? (message) => report("AAC retry · " + message) : report,
+        signal,
+        attempt && firstWasSoftware ? 48000 : narrationBitrate,
+      );
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof AudioFailure)) throw error;
+      if (attempt)
+        throw Error(
+          "Audio export failed twice. Your narration is still available. Save the WAV and retry the video in a new browser tab. " +
+            error.message,
+        );
+      report("Restarting audio export with the bundled AAC encoder");
+      useSoftwareAac();
+    }
+  }
+}
+
+async function renderOnce(info, pcm, quality, report, signal, bitrate) {
   const { rate, width, height, enabled } = info.options[quality];
   if (!enabled) throw Error("Encoding unavailable. Choose another quality.");
   const input = open(info.file);
@@ -216,17 +298,6 @@ export async function render(info, pcm, quality, report, signal) {
   let output, encoder;
   try {
     const v = await input.getPrimaryVideoTrack();
-    if (
-      !registered &&
-      !(await canEncodeAudio("aac", {
-        sampleRate: R,
-        numberOfChannels: 1,
-        bitrate: 96000,
-      }))
-    ) {
-      registerAacEncoder();
-      registered = true;
-    }
     let blob = new Blob([], { type: "video/mp4" });
     const target = new StreamTarget(
       new WritableStream({
@@ -259,11 +330,11 @@ export async function render(info, pcm, quality, report, signal) {
     });
     const as = new AudioBufferSource({
       codec: "aac",
-      bitrate: 96000,
+      bitrate,
       onEncodedPacket: (packet, meta) => pending.push({ packet, meta }),
     });
     encoder.addAudioTrack(as);
-    await encoder.start();
+    await audioStep(() => encoder.start(), signal);
     async function drain() {
       for (const { packet, meta } of pending.splice(0)) {
         const left = info.duration - packet.timestamp;
@@ -283,18 +354,21 @@ export async function render(info, pcm, quality, report, signal) {
       signal.throwIfAborted();
       while (cursor < pcm.length && cursor / R < t) {
         signal.throwIfAborted();
-        const data = pcm.subarray(cursor, cursor + 2 * R);
+        const data = pcm.subarray(
+          cursor,
+          cursor + (registered ? 2 * R : R / 4),
+        );
         const buf = new AudioBuffer({
           length: data.length,
           numberOfChannels: 1,
           sampleRate: R,
         });
         buf.copyToChannel(data, 0);
-        await as.add(buf);
+        await audioStep(() => as.add(buf), signal);
         await drain();
         cursor += data.length;
       }
-      if (Math.floor(t) !== sec && Number.isFinite(t)) {
+      if (Math.floor(t) > sec && Number.isFinite(t)) {
         sec = Math.floor(t);
         report(
           (rate ? "Encoding" : "Copying video and encoding audio") +
@@ -311,7 +385,7 @@ export async function render(info, pcm, quality, report, signal) {
       for await (const p of new EncodedPacketSink(v).packets()) {
         const t = p.timestamp - info.offset;
         signal.throwIfAborted();
-        if (t + 0.001 > cursor / R || Math.floor(t) !== sec)
+        if (t + 0.001 > cursor / R || Math.floor(t) > sec)
           await feed(t + 0.001);
         await vs.add(
           info.offset ? p.clone({ timestamp: t }) : p,
@@ -330,7 +404,7 @@ export async function render(info, pcm, quality, report, signal) {
       for await (const frame of sink.canvases()) {
         const t = frame.timestamp - info.offset;
         signal.throwIfAborted();
-        if (t + 0.001 > cursor / R || Math.floor(t) !== sec)
+        if (t + 0.001 > cursor / R || Math.floor(t) > sec)
           await feed(t + 0.001);
         context.drawImage(frame.canvas, 0, 0);
         await vs.add(t, frame.duration);
@@ -338,10 +412,14 @@ export async function render(info, pcm, quality, report, signal) {
     }
     vs.close();
     await feed(Infinity);
-    as.close();
-    await encoder.finalize();
+    report("Finishing AAC audio");
+    await audioStep(() => {
+      as.close();
+      return encoder.finalize();
+    }, signal);
     await drain();
     audioTrack.close();
+    report("Writing MP4");
     await output.finalize();
     signal.throwIfAborted();
     report("Verifying final MP4");
@@ -370,8 +448,11 @@ export async function render(info, pcm, quality, report, signal) {
       check.dispose();
     }
   } catch (e) {
-    if (encoder?.state === "started") await encoder.cancel().catch(() => {});
-    if (output?.state === "started") await output.cancel().catch(() => {});
+    // A wedged encoder can also block its cleanup. Keep the next attempt
+    // independent of it, with a fresh muxer and fresh packet queue.
+    for (const resource of [encoder, output]) {
+      if (resource?.state === "started") void resource.cancel().catch(() => {});
+    }
     throw e;
   } finally {
     input.dispose();
