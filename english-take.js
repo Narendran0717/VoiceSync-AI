@@ -39,14 +39,17 @@ export async function englishTake(
       report("Retrying phrase " + (i + 1) + " · segment " + (index + 1));
       pcm = await render(part);
     }
-    if (!pcm)
-      throw Error(
+    if (!pcm) {
+      const error = Error(
         "Speech may be incomplete in segment " +
           (index + 1) +
           ", phrase " +
           (i + 1) +
           ". Try a different voice sample or shorten this phrase.",
       );
+      error.retried = true;
+      throw error;
+    }
     if (parts.length === 1) return pcm;
     const [a, b] = speechBounds(pcm);
     clips.push(pcm.subarray(Math.max(0, a - 960), b + 1920));

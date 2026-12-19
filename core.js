@@ -152,6 +152,7 @@ export function parseSrt(source, language = languageFor(source)) {
       );
     if (lines.some((line) => line.includes("-->")))
       throw Error("Add a blank line after caption " + (rows.length + 1) + ".");
+    const sourceText = lines.join("\n");
     const caption = lines
       .join(" ")
       .replace(
@@ -175,7 +176,13 @@ export function parseSrt(source, language = languageFor(source)) {
       .trim();
     const text = language === "ta" ? tamilSpoken(caption) : caption;
     if (!text) throw Error(label + " needs narration text.");
-    rows.push({ text, fixed: [start, end], srt: true, paragraph: true });
+    rows.push({
+      text,
+      sourceText,
+      fixed: [start, end],
+      srt: true,
+      paragraph: true,
+    });
   }
   return rows;
 }
@@ -529,6 +536,10 @@ export async function mix(rows, total, signal, details = []) {
   for (const [i, r] of rows.entries()) {
     signal.throwIfAborted();
     const p = Math.round(r.start * R);
+    if (r.srt && !r.pcm.length) {
+      details[i] = { endSample: p, speed: 1, borrowed: 0 };
+      continue;
+    }
     const slot = Math.round(r.end * R) - p;
     let pcm = r.pcm,
       n = slot;

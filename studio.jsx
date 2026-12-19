@@ -47,6 +47,13 @@ import {
   subtitles,
 } from "./core";
 import { generate, dispose, decode } from "./voice";
+import {
+  canExport,
+  editCaption,
+  failedIndexes,
+  exportWarning,
+} from "./captions-recovery";
+import { CaptionReview } from "./caption-review";
 import { languageFor } from "./tamil";
 import { filename, saveMedia, openSaveTab } from "./downloads";
 import { inspect, render, analyze, narrationBitrate } from "./media";
@@ -307,8 +314,12 @@ function Timeline({ rows, total, edit, video, play, redo, preview }) {
           {rows.map((x, i) => (
             <button
               key={i}
-              title={x.text}
-              className={"clip " + (i === index ? "selected" : "")}
+              title={x.failure || x.text}
+              className={
+                "clip " +
+                (i === index ? "selected" : "") +
+                (x.failure ? " failed" : "")
+              }
               style={{
                 left: Math.max(0, (x.start / total) * 100) + "%",
                 width: Math.max(0, ((x.end - x.start) / total) * 100) + "%",
@@ -328,7 +339,8 @@ function Timeline({ rows, total, edit, video, play, redo, preview }) {
               }}
             >
               <i data-edge="left" />
-              {i + 1} · {x.text}
+              {i + 1} · {x.failure ? "Failed · " : ""}
+              {x.text}
               <i data-edge="right" />
             </button>
           ))}
@@ -346,7 +358,8 @@ function Timeline({ rows, total, edit, video, play, redo, preview }) {
         >
           {rows.map((x, i) => (
             <option key={i} value={i}>
-              {i + 1}. {x.text.slice(0, 50)}
+              {i + 1}. {x.failure ? "Failed · " : ""}
+              {x.text.slice(0, 50)}
             </option>
           ))}
         </select>
@@ -371,7 +384,7 @@ function Timeline({ rows, total, edit, video, play, redo, preview }) {
             />
           </label>
         ))}
-        <button onClick={() => play(r)}>
+        <button disabled={!r.pcm.length} onClick={() => play(r)}>
           <Play /> Listen
         </button>
         <button onClick={() => redo(index)}>
@@ -395,6 +408,8 @@ function App() {
     [preset, choose] = useState("Teacher"),
     [override, adjust] = useState(0),
     [rows, setRows] = useState([]),
+    [progress, setProgress] = useState(null),
+    [approvedRows, approve] = useState(null),
     [mode, selectMode] = useState("Automatic"),
     [quality, setQuality] = useState("Original"),
     [result, setResult] = useState(),
@@ -484,11 +499,16 @@ function App() {
   );
   // Rebuild the timed WAV after timeline edits, including edits to one cue.
   // Discard superseded mixes while the user is dragging a clip.
-  const lastEnd = isSrt && rows.at(-1)?.end;
+  const failures = isSrt ? failedIndexes(rows) : [];
+  const hasSpeech = rows.some((r) => r.pcm.length);
+  const incomplete = failures.length > 0;
+  const blocked =
+    isSrt && (!!scriptError || wrongLanguage || !canExport(rows, approvedRows));
+  const lastEnd = isSrt && hasSpeech && rows.at(-1)?.end;
   const trackEnd =
     lastEnd &&
     Math.max(lastEnd, Math.min(total || lastEnd, lastEnd + maxGapSeconds));
-  const trackError = isSrt && rows.length ? issue(rows, trackEnd) : "";
+  const trackError = isSrt && hasSpeech ? issue(rows, trackEnd) : "";
   useEffect(() => {
     setTimedTrack(null);
     if (!trackEnd || trackError) return;
@@ -528,7 +548,7 @@ function App() {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   async function download(format, direct = false) {
-    if (savingRef.current) return;
+    if (savingRef.current || blocked) return;
     warn("");
     savingRef.current = true;
     setSaving(true);
@@ -593,9 +613,53 @@ function App() {
   }
   function clearVoice() {
     invalidate();
+    approve(null);
     setRows([]);
     inform("");
     confirm(false);
+  }
+  function changeScript(value) {
+    write(value);
+    if (
+      isSrt &&
+      rows.length &&
+      languageFor(value, languageChoice) === language
+    ) {
+      let parsed;
+      try {
+        parsed = parseSrt(value, language);
+      } catch {
+        // A caption may briefly be empty while the user retypes it.
+        invalidate();
+        confirm(false);
+        approve(null);
+        return;
+      }
+      if (
+        parsed?.length === rows.length &&
+        parsed.every(
+          (r, i) =>
+            r.fixed[0] === rows[i].fixed[0] && r.fixed[1] === rows[i].fixed[1],
+        )
+      ) {
+        invalidate();
+        confirm(false);
+        approve(null);
+        setRows(
+          rows.map((r, i) =>
+            r.sourceText === parsed[i].sourceText
+              ? r
+              : {
+                  ...r,
+                  ...parsed[i],
+                  failure: "Text changed. Regenerate to hear the edit.",
+                },
+          ),
+        );
+        return;
+      }
+    }
+    clearVoice();
   }
   function loadSrt(text, filename) {
     if (!isSrt) draft.current = script;
@@ -679,6 +743,7 @@ function App() {
       clearInterval(timer);
       if (job.current === c) {
         job.current = null;
+        setProgress(null);
         setBusy("");
       }
     }
@@ -687,6 +752,7 @@ function App() {
     job.current?.abort();
     job.current = null;
     dispose();
+    setProgress(null);
     setBusy("");
     warn("Processing cancelled. You can retry.");
   }
@@ -697,12 +763,40 @@ function App() {
       pause,
     );
   }
-  function make(index) {
+  function make(index, edit) {
     if ((!ref && !tamil) || wrongLanguage) return;
     run(async (signal, report) => {
       if (scriptError) throw Error(scriptError);
-      const parsed = scriptRows;
+      const parsed = edit?.parsed ?? scriptRows;
       if (!parsed.length) throw Error("Enter narration text.");
+      if (isSrt) {
+        const indexes =
+          index === "failed" ? failures : index == null ? undefined : [index];
+        const commit = (clips) => {
+          invalidate();
+          approve(null);
+          confirm(false);
+          if (edit) write(edit.source);
+          setRows(rows.length ? clips : timed(clips));
+        };
+        const clips = await generate(
+          tamil ? null : ref,
+          parsed,
+          speed,
+          report,
+          signal,
+          language,
+          {
+            previous: rows,
+            indexes,
+            progress: setProgress,
+            onCancel: commit,
+          },
+        );
+        signal.throwIfAborted();
+        commit(clips);
+        return;
+      }
       if (index == null) clearVoice();
       else invalidate();
       const next = await generate(
@@ -784,6 +878,7 @@ function App() {
     });
   }
   function exportVideo() {
+    if (blocked) return;
     run(async (signal, report) => {
       invalidate();
       report("Adjusting speech timing");
@@ -803,7 +898,7 @@ function App() {
       );
     });
   }
-  const ready = !!(rows.length && video);
+  const ready = !!(hasSpeech && video);
   return (
     <>
       <header>
@@ -1044,8 +1139,7 @@ function App() {
                       loadSrt(e.target.value, "Pasted SRT");
                       return;
                     }
-                    write(e.target.value);
-                    clearVoice();
+                    changeScript(e.target.value);
                   }}
                 />
                 {isSrt ? (
@@ -1159,18 +1253,20 @@ function App() {
                     !script.trim() ||
                     (isSrt && !!scriptError)
                   }
-                  onClick={() => make()}
+                  onClick={() => make(incomplete ? "failed" : undefined)}
                 >
                   <WandSparkles />
-                  {rows.length
-                    ? "Regenerate voice"
-                    : tamil
-                      ? isSrt
-                        ? "Generate Tamil voice from SRT"
-                        : "Generate Tamil voice"
-                      : isSrt
-                        ? "Generate voice from SRT"
-                        : "Generate Cloned Voice"}
+                  {incomplete
+                    ? "Retry all failed"
+                    : rows.length
+                      ? "Regenerate voice"
+                      : tamil
+                        ? isSrt
+                          ? "Generate Tamil voice from SRT"
+                          : "Generate Tamil voice"
+                        : isSrt
+                          ? "Generate voice from SRT"
+                          : "Generate Cloned Voice"}
                 </button>
                 <small className="delivery">
                   {isSrt
@@ -1236,7 +1332,9 @@ function App() {
                 <Title n="4" icon={AudioLines}>
                   Generated voice
                 </Title>
-                {isSrt && rows.length > 0 && !audio ? (
+                {isSrt && rows.length > 0 && !hasSpeech ? null : isSrt &&
+                  rows.length > 0 &&
+                  !audio ? (
                   <p
                     role="status"
                     className={trackError || currentTrack?.error ? "warn" : ""}
@@ -1251,7 +1349,7 @@ function App() {
                     <div className="row wrap">
                       <button
                         type="button"
-                        disabled={saving}
+                        disabled={saving || blocked}
                         onClick={() => download("wav")}
                       >
                         <Download /> Download WAV
@@ -1275,39 +1373,28 @@ function App() {
                         </p>
                       )
                     )}
-                    <details>
-                      <summary>
-                        {isSrt ? "Listen by caption" : "Listen by sentence"}
-                      </summary>
-                      {rows.map((r, i) => (
-                        <div className="row sentence" key={i}>
-                          <button title="Listen" onClick={() => listenToRow(r)}>
-                            <Play />
-                          </button>
-                          <span>
-                            {isSrt && (
-                              <small>
-                                {i + 1}. {preciseClock(r.start)} –{" "}
-                                {preciseClock(r.end)}
-                                {fits[i]?.speed > 1 &&
-                                  " · " + fits[i].speed.toFixed(2) + "×"}
-                                {fits[i]?.borrowed > 0 &&
-                                  " · " +
-                                    fits[i].borrowed.toFixed(2) +
-                                    "s of gap used"}
-                              </small>
-                            )}
-                            {r.text}
-                          </span>
-                          <button
-                            title="Regenerate sentence"
-                            onClick={() => make(i)}
-                          >
-                            <RefreshCcw />
-                          </button>
-                        </div>
-                      ))}
-                    </details>
+                    {!isSrt && (
+                      <details>
+                        <summary>Listen by sentence</summary>
+                        {rows.map((r, i) => (
+                          <div className="row sentence" key={i}>
+                            <button
+                              title="Listen"
+                              onClick={() => listenToRow(r)}
+                            >
+                              <Play />
+                            </button>
+                            <span>{r.text}</span>
+                            <button
+                              title="Regenerate sentence"
+                              onClick={() => make(i)}
+                            >
+                              <RefreshCcw />
+                            </button>
+                          </div>
+                        ))}
+                      </details>
+                    )}
                   </>
                 ) : (
                   <div className="empty">
@@ -1334,6 +1421,38 @@ function App() {
                         : "Your cloned narration will appear here"}
                     </span>
                   </div>
+                )}
+                {isSrt && rows.length > 0 && !scriptError && !wrongLanguage && (
+                  <CaptionReview
+                    rows={rows}
+                    fits={fits}
+                    failures={failures}
+                    time={preciseClock}
+                    language={language}
+                    onPlay={listenToRow}
+                    onRetry={make}
+                    onEdit={(index, text) => {
+                      const edit = editCaption(script, index, text, language);
+                      if (
+                        languageFor(edit.source, languageChoice) !== language ||
+                        (!tamil && languageFor(edit.source) === "ta")
+                      )
+                        throw Error(
+                          "Keep the same narration language when editing one caption.",
+                        );
+                      make(index, edit);
+                    }}
+                  />
+                )}
+                {incomplete && hasSpeech && !scriptError && !wrongLanguage && (
+                  <label className="check export-warning">
+                    <input
+                      type="checkbox"
+                      checked={!blocked}
+                      onChange={(e) => approve(e.target.checked ? rows : null)}
+                    />
+                    Allow WAV and video export with {exportWarning(rows)}.
+                  </label>
                 )}
               </section>
             </div>
@@ -1499,7 +1618,9 @@ function App() {
               <span className="spacer" />
               <button
                 className="primary"
-                disabled={!ready || !!invalid || !review || !opt?.enabled}
+                disabled={
+                  !ready || blocked || !!invalid || !review || !opt?.enabled
+                }
                 onClick={exportVideo}
               >
                 <Film /> Generate Synchronized Video
@@ -1632,7 +1753,20 @@ function App() {
             {busy ? (
               <>
                 <LoaderCircle className="spin" />
-                {busy} · {clock(elapsed)}
+                <div>
+                  {busy} · {clock(elapsed)}
+                  {progress && (
+                    <div className="batch-progress">
+                      <progress
+                        aria-label="Caption progress"
+                        value={progress.total - progress.remaining}
+                        max={progress.total}
+                      />
+                      {progress.generated} generated · {progress.failed} failed
+                      · {progress.remaining} remaining
+                    </div>
+                  )}
+                </div>
                 <button onClick={cancel}>Cancel</button>
               </>
             ) : (

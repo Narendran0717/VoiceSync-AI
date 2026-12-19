@@ -96,6 +96,9 @@ self.onmessage = async ({ data }) => {
       clips.map((x) => x.buffer),
     );
   } catch (err) {
-    self.postMessage({ error: err.message || String(err) });
+    self.postMessage({
+      error: err.message || String(err),
+      loadFailed: !session,
+    });
   }
 };

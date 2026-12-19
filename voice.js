@@ -8,6 +8,7 @@ import {
   speechBounds,
 } from "./core.js";
 import { englishTake } from "./english-take.js";
+import { runCaptions } from "./captions-recovery.js";
 let engine, voice, voiceSample;
 let tamilWorker;
 async function tamilSpeech(text, status, report, signal) {
@@ -22,9 +23,14 @@ async function tamilSpeech(text, status, report, signal) {
       signal.removeEventListener("abort", abort);
       worker.onmessage = worker.onerror = null;
       if (err) {
-        worker.terminate();
-        tamilWorker = null;
-        reject(Error("Tamil narration failed. " + err));
+        // A pronunciation error doesn't invalidate a loaded Tamil model.
+        if (!data || data.loadFailed) {
+          worker.terminate();
+          tamilWorker = null;
+        }
+        const error = Error("Tamil narration failed. " + err);
+        error.engineUnavailable = data?.loadFailed;
+        reject(error);
       } else resolve(data);
     };
     worker.onerror = (e) =>
@@ -85,6 +91,7 @@ export async function generate(
   report,
   signal,
   language = "en",
+  options,
 ) {
   const tamil = language === "ta";
   if (!window.WebAssembly || !crypto.subtle || !window.Worker)
@@ -124,11 +131,14 @@ export async function generate(
     voice = await engine.cloneVoice(ref.pcm);
     voiceSample = ref.pcm;
   }
-  let results = [];
-  for (const [i, r] of rows.entries()) {
+  async function render(r, i, attempt = 0) {
     signal.throwIfAborted();
     const status =
-      (tamil ? "Generating Tamil narration" : "Generating narration") +
+      (attempt
+        ? "Retrying narration"
+        : tamil
+          ? "Generating Tamil narration"
+          : "Generating narration") +
       " · " +
       (i + 1) +
       " / " +
@@ -173,7 +183,10 @@ export async function generate(
       pcm[k] *= k / 120;
       pcm[pcm.length - 1 - k] *= k / 120;
     }
-    results.push({ ...r, pcm, language });
+    return { ...r, pcm, language };
   }
+  if (rows[0]?.srt) return runCaptions(rows, render, signal, report, options);
+  const results = [];
+  for (const [i, r] of rows.entries()) results.push(await render(r, i));
   return results;
 }

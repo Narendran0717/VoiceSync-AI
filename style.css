@@ -1104,6 +1104,28 @@ textarea[lang="ta"] { font-family: "Nirmala UI", "Noto Sans Tamil", sans-serif; 
 .srt-stats small { color: #bbc8e1; font-size: 13px; }
 .srt-sync { display: flex; align-items: center; gap: 7px; color: var(--mint); }
 .script details p { overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
+.batch-progress { margin-top: 5px; color: #d2e2ff; font-size: 14px; }
+.batch-progress progress { display: block; width: 100%; height: 6px; margin-bottom: 6px; accent-color: #8baaff; }
+.caption-review { margin-top: 12px; min-width: 0; font-size: 14px; }
+.caption-review details { margin: 10px 0 0; max-height: none; overflow: visible; }
+.caption-review summary { font-size: 14px; }
+.caption-summary { justify-content: space-between; }
+.caption-summary span, .caption-state { display: inline-flex; align-items: center; gap: 5px; }
+.caption-summary svg, .caption-review svg { width: 15px; height: 15px; }
+.caption-list { max-height: min(390px, 52vh); overflow-y: auto; padding: 1px 5px 2px 0; }
+.caption-item { background: #101b30; padding: 12px; border: 1px solid #334463; border-radius: 9px; margin-top: 8px; }
+.caption-item.failed, .rail .clip.failed { background: #361e32; border-color: #b94e69; }
+.rail .clip.failed.selected { border-color: #ffd1da; }
+.caption-meta { display: flex; align-items: center; gap: 5px 9px; flex-wrap: wrap; font-size: 13px; font-variant-numeric: tabular-nums; color: #c2d2ee; }
+.caption-state { color: #65e6c4; margin-left: auto; }
+.caption-summary span, .caption-item.failed .caption-state, .caption-item .caption-error { color: #ffacbc; }
+.caption-item p { margin: 8px 0; line-height: 1.45; font-size: 14px; overflow-wrap: anywhere; white-space: pre-line; }
+.caption-item textarea { min-height: 75px; margin: 10px 0; font-size: 15px; }
+.recovery-actions, .caption-actions { gap: 7px; margin-top: 10px; }
+.caption-review button { padding: 6px 9px; font-size: 14px; min-height: 34px; }
+.recovery-actions button[aria-pressed="true"] { border-color: #9aafff; color: #e3eaff; background: #283c72; }
+.recovery-actions button:last-child { background: #5130ae; border-color: #8961ee; }
+.check.export-warning { color: #ffcf99; margin: 14px 0 0; font-size: 14px; }
 .sample { margin: 8px 0 0; }
 .sample p { font-size: 14px; line-height: 1.45; margin: 8px 0; }
 .sample .row { gap: 8px; justify-content: flex-start; margin-bottom: 6px; }
