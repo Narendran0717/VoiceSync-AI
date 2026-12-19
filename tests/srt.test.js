@@ -57,9 +57,53 @@ test("misformatted or overlapping blocks cannot silently disappear", () => {
   ])
     assert.throws(() => parseSrt(text));
 });
-test("very tight captions give a specific correction instead of clipping", () => {
+test("very tight captions warn without blocking export", async () => {
   const rows = plan(clips(), 7, 0.48);
   rows[1].end = 3.6;
-  assert.match(issue(rows, 7), /Caption 2.*2×/);
+  assert.equal(issue(rows, 3.6), "");
+  const fits = [];
+  const audio = await mix(rows, 3.6, new AbortController().signal, fits);
+  assert.ok(fits[1].speed > 2);
+  assert.equal(audio.at(-1), 0.25);
   assert.equal(plan(rows, 7, 0.48)[1].end, 4.125);
+});
+test("caption 15 fits 12s into 5.5s with no overlap or change to the five-minute video", async () => {
+  const rows = Array.from({ length: 60 }, (_, i) => ({
+    start: i * 5,
+    end: i * 5 + 4,
+    srt: true,
+    text: "Cue " + (i + 1),
+    pcm: new Float32Array(R).fill(0.25),
+  }));
+  Object.assign(rows[14], {
+    start: 69,
+    end: 74.5,
+    pcm: new Float32Array(12 * R).fill(0.125),
+  });
+  rows[14].pcm.fill(0.75, -R / 4);
+  rows[15].start = 74.5;
+  const fits = [];
+  const out = await mix(rows, 300, new AbortController().signal, fits);
+  assert.equal(out.length, 300 * R);
+  assert.equal(fits[14].speed, 12 / 5.5);
+  assert.equal(fits[14].borrowed, 0);
+  assert.equal(out[69 * R], 0.125);
+  assert.equal(out[74.5 * R - 1], 0.75);
+  assert.equal(out[74.5 * R], 0.25);
+  assert.equal(rows[14].end, 74.5);
+  assert.equal(rows[14].text, "Cue 15");
+});
+test("pause removal precedes gap use and speech stays clear of the next cue", async () => {
+  const pcm = new Float32Array(12 * R).fill(0.25);
+  pcm.fill(0, 4 * R, 6 * R);
+  const rows = [
+    { start: 0, end: 5.5, srt: true, pcm },
+    { start: 6.5, end: 7.5, srt: true, pcm: pcm.slice(0, R) },
+  ];
+  const fits = [];
+  const out = await mix(rows, 7.5, new AbortController().signal, fits);
+  assert.equal(fits[0].borrowed, 0.92);
+  assert.ok(Math.abs(fits[0].speed - 10.14 / 6.42) < 1e-6);
+  assert.ok(out.subarray(fits[0].endSample, 6.5 * R).every((x) => !x));
+  assert.equal(out[6.5 * R], 0.25);
 });

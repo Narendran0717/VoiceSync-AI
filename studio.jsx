@@ -39,6 +39,7 @@ import {
   plan,
   issue,
   mix,
+  maxGapSeconds,
   join,
   wav,
   clock,
@@ -483,7 +484,10 @@ function App() {
   );
   // Rebuild the timed WAV after timeline edits, including edits to one cue.
   // Discard superseded mixes while the user is dragging a clip.
-  const trackEnd = isSrt && rows.at(-1)?.end;
+  const lastEnd = isSrt && rows.at(-1)?.end;
+  const trackEnd =
+    lastEnd &&
+    Math.max(lastEnd, Math.min(total || lastEnd, lastEnd + maxGapSeconds));
   const trackError = isSrt && rows.length ? issue(rows, trackEnd) : "";
   useEffect(() => {
     setTimedTrack(null);
@@ -491,18 +495,29 @@ function App() {
     const c = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const pcm = await mix(rows, trackEnd, c.signal);
-        if (!c.signal.aborted) setTimedTrack({ rows, pcm });
+        const details = [];
+        const mixed = await mix(rows, trackEnd, c.signal, details);
+        const pcm = mixed.subarray(
+          0,
+          Math.max(Math.round(lastEnd * R), details.at(-1).endSample),
+        );
+        if (!c.signal.aborted) setTimedTrack({ rows, pcm, details, trackEnd });
       } catch (e) {
-        if (!c.signal.aborted) setTimedTrack({ rows, error: e.message });
+        if (!c.signal.aborted)
+          setTimedTrack({ rows, trackEnd, error: e.message });
       }
     }, 150);
     return () => {
       clearTimeout(timer);
       c.abort();
     };
-  }, [rows, trackEnd, trackError]);
-  const currentTrack = timedTrack?.rows === rows ? timedTrack : null;
+  }, [rows, trackEnd, trackError, lastEnd]);
+  const currentTrack =
+    timedTrack?.rows === rows && timedTrack.trackEnd === trackEnd
+      ? timedTrack
+      : null;
+  const fits = currentTrack?.details || [];
+  const fast = fits.flatMap((f, i) => (f.speed > 2 ? [i + 1] : []));
   const audio = isSrt ? currentTrack?.pcm : plainAudio;
   const refURL = useURL(useMemo(() => ref && wav(ref.recording), [ref])),
     voiceBlob = useMemo(() => audio && wav(audio), [audio]),
@@ -735,7 +750,7 @@ function App() {
       play(
         audio.subarray(
           start,
-          Math.min(start + r.pcm.length, Math.round(r.end * R)),
+          fits[rows.indexOf(r)]?.endSample ?? Math.round(r.end * R),
         ),
       );
     } else play(r.pcm);
@@ -1159,7 +1174,7 @@ function App() {
                 </button>
                 <small className="delivery">
                   {isSrt
-                    ? "Uses caption timestamps and keeps silent gaps. Long lines speed up to fit."
+                    ? "Keeps caption starts. Long lines use nearby silence before speeding up."
                     : pause + "s between sentences · Presets change pacing"}
                 </small>
               </section>
@@ -1245,15 +1260,21 @@ function App() {
                         {rows.length} segments · {clock(audio.length / R)}
                       </small>
                     </div>
-                    {isSrt &&
-                      rows.some(
-                        (r) => r.pcm.length / R > (r.end - r.start) * 1.18,
-                      ) && (
+                    {fast.length ? (
+                      <p className="warn" role="status">
+                        Above 2× speed in{" "}
+                        {fast.length === 1 ? "caption" : "captions"}{" "}
+                        {fast.join(", ")}. Words may be hard to hear. Listen
+                        before exporting.
+                      </p>
+                    ) : (
+                      fits.some((f) => f.speed > 1.18) && (
                         <p className="warn">
                           Some captions needed faster speech. Check the timed
                           preview before exporting.
                         </p>
-                      )}
+                      )
+                    )}
                     <details>
                       <summary>
                         {isSrt ? "Listen by caption" : "Listen by sentence"}
@@ -1266,7 +1287,14 @@ function App() {
                           <span>
                             {isSrt && (
                               <small>
-                                {preciseClock(r.start)} – {preciseClock(r.end)}
+                                {i + 1}. {preciseClock(r.start)} –{" "}
+                                {preciseClock(r.end)}
+                                {fits[i]?.speed > 1 &&
+                                  " · " + fits[i].speed.toFixed(2) + "×"}
+                                {fits[i]?.borrowed > 0 &&
+                                  " · " +
+                                    fits[i].borrowed.toFixed(2) +
+                                    "s of gap used"}
                               </small>
                             )}
                             {r.text}

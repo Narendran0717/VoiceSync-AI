@@ -131,15 +131,18 @@ test("plain text and Tamil keep the existing speech paths", () => {
   assert.equal(speechText(tamil, "ta"), "பத்து லட்சம்");
 });
 
-test("long number blocks mixing at the existing limit and keeps both endpoints", async () => {
+test("long number can use following silence and keeps both endpoints", async () => {
   const row = cue("9,99,99,999");
   const timeline = plan(
     [{ ...row, pcm: new Float32Array(2 * R + 1) }],
     3,
     0.28,
   );
-  assert.match(issue(timeline, 3), /Caption 1 needs more than 2×/);
-  await assert.rejects(mix(timeline, 3, new AbortController().signal), /2×/);
+  assert.equal(issue(timeline, 3), "");
+  const details = [];
+  await mix(timeline, 3, new AbortController().signal, details);
+  assert.equal(details[0].borrowed, 0.75);
+  assert.ok(details[0].speed < 2);
   assert.deepEqual([timeline[0].start, timeline[0].end], row.fixed);
 });
 

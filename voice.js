@@ -5,9 +5,9 @@ import {
   stretch,
   reference,
   speechText,
-  needsRetake,
   speechBounds,
 } from "./core.js";
+import { englishTake } from "./english-take.js";
 let engine, voice, voiceSample;
 let tamilWorker;
 async function tamilSpeech(text, status, report, signal) {
@@ -70,23 +70,13 @@ export async function decode(file) {
   }
   return { file, duration: audio.duration, recording: a, ...reference(a) };
 }
-async function englishTake(text, index, report, signal) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const pieces = [];
-    const metrics = await engine.generate(text, {
-      voice,
-      onChunk: (x) => pieces.push(x),
-    });
-    signal.throwIfAborted();
-    const pcm = pieces.length === 1 ? pieces[0] : join(pieces);
-    if (!metrics.stopped && !needsRetake(pcm, text)) return pcm;
-    if (!attempt) report("Retrying incomplete speech · " + (index + 1));
-  }
-  throw Error(
-    "Speech may be incomplete in segment " +
-      (index + 1) +
-      ". Try a different voice sample or split the sentence.",
-  );
+async function synth(text) {
+  const pieces = [];
+  const metrics = await engine.generate(text, {
+    voice,
+    onChunk: (x) => pieces.push(x),
+  });
+  if (!metrics.stopped) return pieces.length === 1 ? pieces[0] : join(pieces);
 }
 export async function generate(
   ref,
@@ -149,12 +139,19 @@ export async function generate(
       chunks.push(await tamilSpeech(r.text, status, report, signal));
       signal.throwIfAborted();
     } else {
-      // Give PocketTTS the complete cue. Its sentence splitter handles long
-      // text without our character limit breaking an expanded number in two.
       const text = speechText(r, language);
       const parts = r.srt ? [text] : text.match(/.{1,155}(?:\s|$)|\S+/gu) || [];
       for (const part of parts) {
-        chunks.push(await englishTake(part.trim(), i, report, signal));
+        chunks.push(
+          await englishTake(
+            part.trim(),
+            i,
+            report,
+            signal,
+            synth,
+            r.srt ? r.fixed[1] - r.fixed[0] : Infinity,
+          ),
+        );
       }
     }
     const raw = chunks.length === 1 ? chunks[0] : join(chunks);

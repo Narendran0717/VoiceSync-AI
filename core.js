@@ -464,12 +464,6 @@ export function issue(rows, total) {
       return (
         "Check segment " + (i + 1) + " for overlap or times outside the video."
       );
-    if (r.srt && r.pcm.length / R > (r.end - r.start) * 2.00001)
-      return (
-        "Caption " +
-        (i + 1) +
-        " needs more than 2× speed. Extend its time or shorten its text."
-      );
     if (!r.srt && r.pcm.length / R > (r.end - r.start) * 1.18001)
       return (
         "Segment " +
@@ -481,7 +475,7 @@ export function issue(rows, total) {
 }
 // Use quiet space between phrases before accelerating words in a tight cue.
 // Keep at least 140 ms of every long pause and leave both edges untouched.
-export function fitSpeech(pcm, n) {
+function reducePauses(pcm, n) {
   if (pcm.length <= n) return pcm;
   const keep = Math.round(0.14 * R);
   const pauses = [];
@@ -498,7 +492,7 @@ export function fitSpeech(pcm, n) {
     }
     quiet = 0;
   }
-  if (!available) return stretch(pcm, n);
+  if (!available) return pcm;
   const cut = Math.min(pcm.length - n, available);
   const parts = [];
   let start = 0,
@@ -512,19 +506,54 @@ export function fitSpeech(pcm, n) {
     removed = next;
   }
   parts.push(pcm.subarray(start));
-  return stretch(join(parts), n);
+  return join(parts);
 }
-export async function mix(rows, total, signal) {
+
+// Use several moderate compression passes to avoid large jumps between
+// adjacent analysis windows on unusually dense captions.
+export function fitSpeech(pcm, n) {
+  return compress(reducePauses(pcm, n), n);
+}
+function compress(pcm, n) {
+  if (pcm.length <= n) return pcm;
+  if (n < 1) throw Error("Caption needs at least one audio sample.");
+  while (pcm.length > 2 * n) pcm = stretch(pcm, Math.ceil(pcm.length / 2));
+  return stretch(pcm, n);
+}
+
+export const maxGapSeconds = 1.5;
+export async function mix(rows, total, signal, details = []) {
   const fail = issue(rows, total);
   if (fail) throw Error(fail);
   const a = new Float32Array(Math.round(total * R));
-  for (const r of rows) {
+  for (const [i, r] of rows.entries()) {
     signal.throwIfAborted();
-    let p = Math.round(r.start * R),
-      n = Math.min(r.pcm.length, Math.round(r.end * R) - p);
-    const fit = r.language === "en" && r.srt ? fitSpeech : stretch;
-    a.set(fit(r.pcm, n), p);
-    if (n !== r.pcm.length) await new Promise((done) => setTimeout(done, 0));
+    const p = Math.round(r.start * R);
+    const slot = Math.round(r.end * R) - p;
+    let pcm = r.pcm,
+      n = slot;
+    if (r.srt) {
+      pcm = reducePauses(pcm, slot);
+      // Preserve starts. Use only the following gap and leave a breath
+      // before the next cue. Never spill beyond the video.
+      if (pcm.length > 1.5 * slot) {
+        const limit = rows[i + 1]
+          ? Math.round(rows[i + 1].start * R) - Math.round(0.08 * R)
+          : a.length;
+        n = Math.max(slot, Math.min(slot + maxGapSeconds * R, limit - p));
+      }
+    }
+    const fitted = r.srt
+      ? compress(pcm, n)
+      : stretch(pcm, Math.min(n, pcm.length));
+    a.set(fitted, p);
+    details[i] = {
+      endSample: p + fitted.length,
+      speed: pcm.length / fitted.length,
+      borrowed: Math.max(0, fitted.length - slot) / R,
+    };
+    if (fitted.length !== r.pcm.length)
+      await new Promise((done) => setTimeout(done, 0));
   }
   return a;
 }

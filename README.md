@@ -24,7 +24,7 @@ The built-in Valluvar Tamil voice needs no recording. The first Tamil generation
 
 After adding **Original voice**, use **Import SRT** in **Narration script**, drop an English UTF-8 SRT file on the editor, or paste its contents. You can edit captions and their timestamps directly. **Back to text** restores your previous plain script.
 
-Choose **Generate voice from SRT**. Each caption starts at its timestamp, and unused time stays silent. Speech can speed up to 2× to fit. Shorten or extend captions that need more time, and correct any overlaps. **Download WAV** saves the timed track through the last caption even without a video.
+Choose **Generate voice from SRT**. Each caption starts at its timestamp, and long internal pauses are shortened first. If a line still needs more than 1.5× speed, it can use up to 1.5 seconds of following silence, leaving 80 ms before the next caption when available. Speech above 2× triggers a clarity warning. Listen by caption before exporting. Overlapping timestamps still require correction. **Download WAV** saves the timed track through the last caption or its fitted audio, including any gap used at the end of an attached video.
 
 For video, review the timeline and use **Preview mix**. Timeline edits also update the WAV. **Restore SRT times** undoes timing adjustments. Confirm the timing and choose **Generate Synchronized Video**. The separate **Import SRT / VTT** control in Automatic mode supplies alignment hints for a plain script.
 
